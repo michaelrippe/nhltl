@@ -92,10 +92,10 @@ var DIVS=[
 {name:"Pacific",conf:"West",teams:["Ducks","Flames","Oilers","Kings","Sharks","Kraken","Canucks","Golden Knights"]}
 ];
 
-var HIST={season:"2025-26",cup:"Hurricanes",cupMgr:"Swag",mgrs:[
+var HIST={season:"2025-26",cup:"Hurricanes",cupMgr:"Swaggy",mgrs:[
 {name:"Rippe",tw:369,teams:[["Avalanche",55],["Stars",50],["Sabres",50],["Canadiens",48],["Bruins",45],["Senators",44],["Ducks",43],["Rangers",34]]},
-{name:"Swag",tw:331,teams:[["Hurricanes",53],["Lightning",50],["Capitals",43],["Devils",42],["Red Wings",41],["Sharks",39],["Predators",38],["Canucks",25]]},
-{name:"G$",tw:308,teams:[["Mammoth",43],["Islanders",43],["Flyers",43],["Oilers",41],["Panthers",40],["Blues",37],["Maple Leafs",32],["Blackhawks",29]]},
+{name:"Swaggy",tw:331,teams:[["Hurricanes",53],["Lightning",50],["Capitals",43],["Devils",42],["Red Wings",41],["Sharks",39],["Predators",38],["Canucks",25]]},
+{name:"Gallup",tw:308,teams:[["Mammoth",43],["Islanders",43],["Flyers",43],["Oilers",41],["Panthers",40],["Blues",37],["Maple Leafs",32],["Blackhawks",29]]},
 {name:"Gainzy",tw:304,teams:[["Wild",46],["Penguins",41],["Blue Jackets",40],["Golden Knights",39],["Jets",35],["Kings",35],["Flames",34],["Kraken",34]]}
 ]};
 
@@ -297,8 +297,19 @@ function parseScoreboard(j){
  });
  return games;
 }
+function fetchTimeout(url){
+ var ctrl=new AbortController();
+ var timer=setTimeout(function(){ctrl.abort()},10000);
+ return fetch(url,{signal:ctrl.signal}).then(function(res){
+  clearTimeout(timer);
+  return res;
+ },function(err){
+  clearTimeout(timer);
+  throw err;
+ });
+}
 function fetchScoreboard(ymd){
- return fetch(SCORE_URL+"?dates="+ymd+"&_="+Date.now()).then(function(r){
+ return fetchTimeout(SCORE_URL+"?dates="+ymd+"&_="+Date.now()).then(function(r){
   if(!r.ok)throw new Error("http");
   return r.json();
  });
@@ -406,6 +417,27 @@ function Cd(p){
  return html`<div className="card" style=${p.s||{}}>${p.children}</div>`;
 }
 
+class TabBoundary extends React.Component{
+ constructor(props){
+  super(props);
+  this.state={failed:false};
+ }
+ static getDerivedStateFromError(){return {failed:true}}
+ componentDidUpdate(prev){
+  if(prev.tab!==this.props.tab&&this.state.failed)this.setState({failed:false});
+ }
+ render(){
+  if(!this.state.failed)return this.props.children;
+  return html`<div className="loading" role="alert">
+   <strong>This tab couldn't load.</strong>
+   <p>Reload the page, or go back to standings.</p>
+   <div style=${{display:"flex",gap:8,marginTop:10}}>
+    <button type="button" className="retry-btn" onClick=${function(){location.reload()}}>Reload</button>
+    <button type="button" className="metric-btn" onClick=${function(){location.hash="standings"}}>Back to Standings</button>
+   </div>
+  </div>`;
+ }
+}
 function App(){
  var h=React.useState,u=React.useEffect,r=React.useRef;
  var TABS=[["standings","Standings"],["rosters","Rosters"],["draft","Draft"],["nhl","NHL Standings"],["history","2025-26"],["rules","Rules"]];
@@ -461,7 +493,7 @@ function App(){
    return true;
   }
   function attempt(){
-   return fetch(ESPN_URL+"&_="+Date.now()).then(function(res){
+   return fetchTimeout(ESPN_URL+"&_="+Date.now()).then(function(res){
     if(!res.ok)throw new Error("http");
     return res.json();
    }).then(function(j){
@@ -564,8 +596,8 @@ function App(){
   return {name:m.name,tw:m.tw-lost,bw:bw};
  }).sort(function(a,b){return b.tw-a.tw||b.bw-a.bw});
  var priorRank={};prior.forEach(function(m,i){priorRank[m.name]=i+1});
- var DIVS={Atlantic:["Bruins","Sabres","Red Wings","Panthers","Canadiens","Senators","Lightning","Maple Leafs"],Metropolitan:["Hurricanes","Blue Jackets","Devils","Islanders","Rangers","Flyers","Penguins","Capitals"],Central:["Mammoth","Blackhawks","Avalanche","Stars","Wild","Predators","Blues","Jets"],Pacific:["Ducks","Flames","Oilers","Kings","Sharks","Kraken","Canucks","Golden Knights"]};
- var CONFS={East:DIVS.Atlantic.concat(DIVS.Metropolitan),West:DIVS.Central.concat(DIVS.Pacific)};
+ var DIV_GROUPS={Atlantic:["Bruins","Sabres","Red Wings","Panthers","Canadiens","Senators","Lightning","Maple Leafs"],Metropolitan:["Hurricanes","Blue Jackets","Devils","Islanders","Rangers","Flyers","Penguins","Capitals"],Central:["Mammoth","Blackhawks","Avalanche","Stars","Wild","Predators","Blues","Jets"],Pacific:["Ducks","Flames","Oilers","Kings","Sharks","Kraken","Canucks","Golden Knights"]};
+ var CONFS={East:DIV_GROUPS.Atlantic.concat(DIV_GROUPS.Metropolitan),West:DIV_GROUPS.Central.concat(DIV_GROUPS.Pacific)};
  function edgeBadges(groups,label){
   var out={};MNAMES.forEach(function(n){out[n]=[]});
   Object.keys(groups).forEach(function(name){
@@ -578,7 +610,7 @@ function App(){
   });
   return out;
  }
- var divEdge=edgeBadges(DIVS,"Division");
+ var divEdge=edgeBadges(DIV_GROUPS,"Division");
  var confEdge=edgeBadges(CONFS,"Conference");
  var topSingle=[].concat(mgrs).sort(function(a,b){return b.bw-a.bw})[0];
  var paceLead=mgrs.filter(function(m){return m.pace!=null}).sort(function(a,b){return b.pace-a.pace})[0];
@@ -726,8 +758,9 @@ function App(){
  }
  function loading(){return html`<div className="loading" role="status"><strong>Loading standings</strong><p>Checking ESPN…</p></div>`}
 
+ var staticTab=tab==="rules"||tab==="history";
  return html`<div>
- ${!tickReady?html`<div><div className="status" aria-hidden="true"></div><div className="cnt">${loading()}</div></div>`:html`<div>
+ ${!tickReady&&!staticTab?html`<div><div className="status" aria-hidden="true"></div><div className="cnt">${loading()}</div></div>`:html`<div>
  ${viewReady?html`<div className="status" data-phase=${src.phase} data-locked=${locked?"1":"0"} data-error=${src.error||""} role="status">
   <div className="status-left"><span className=${dotClass} aria-hidden="true"></span><span>${badge[0]} · ${SEASON}</span></div>
   <div className="status-mid">
@@ -766,6 +799,7 @@ function App(){
   <div className="ticker-edge right" aria-hidden="true"></div>
  </div>`:null}
  <div className="cnt">
+  <${TabBoundary} tab=${tab}>
   ${viewReady&&alertCopy?html`<div className="alert" role="alert"><div><strong>${alertCopy.title}</strong><p>${alertCopy.body}</p></div><button type="button" className="retry-btn" onClick=${retry}>Retry</button></div>`:null}
   ${viewReady&&locked?html`<div className="champ">
    <div className="eyebrow">2026-27 Season Final</div>
@@ -835,7 +869,7 @@ function App(){
     <${Cd}><${Hd} r="W3+">🔥 HOT STREAKS</${Hd}><div style=${{padding:"8px 14px"}}>${hot.length===0?html`<div className="lbl" style=${{color:GY,padding:6}}>No 3-win streaks.</div>`:hot.slice(0,6).map(function(x){return html`<div key=${x.t} style=${{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,padding:"6px 0",borderBottom:"1px solid #F3F4F6",fontSize:13}}><${Tm} name=${x.t} elim=${isElim(x.t)} /><span style=${{display:"flex",gap:6,alignItems:"center"}}><span style=${{color:O}}>${x.m}</span><${Stk} v=${x.v.stk} /></span></div>`})}</div></${Cd}>
     <${Cd}><${Hd} r="L3+">🧊 ICE COLD</${Hd}><div style=${{padding:"8px 14px"}}>${cold.length===0?html`<div className="lbl" style=${{color:GY,padding:6}}>No 3-loss streaks.</div>`:cold.slice(0,6).map(function(x){return html`<div key=${x.t} style=${{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,padding:"6px 0",borderBottom:"1px solid #F3F4F6",fontSize:13}}><${Tm} name=${x.t} elim=${isElim(x.t)} /><span style=${{display:"flex",gap:6,alignItems:"center"}}><span style=${{color:O}}>${x.m}</span><${Stk} v=${x.v.stk} /></span></div>`})}</div></${Cd}>
    </div>
-   <${Cd} s=${{marginBottom:16}}><${Hd} r="CUP">STANLEY CUP CHAMPION</${Hd}><div style=${{padding:"12px 16px"}}>
+   <${Cd} s=${{marginBottom:16}}><${Hd} r="CUP">TOP TEAM PER MANAGER</${Hd}><div style=${{padding:"12px 16px"}}>
     <div className="lbl" style=${{color:GY,marginBottom:10}}>Top team by wins:</div>
     ${ranked.map(function(m){var top=[].concat(m.teams).sort(function(a,b){return rec(b).w-rec(a).w||gp(a)-gp(b)})[0];var v=rec(top);return html`<div key=${m.name} style=${{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,padding:"7px 0",borderBottom:"1px solid #F3F4F6",fontSize:13}}><span style=${{fontWeight:800,display:"inline-flex",alignItems:"center",gap:6,minWidth:90}}><${Crest} name=${m.name} sz=${18} />${m.name}</span><${Tm} name=${top} elim=${isElim(top)} /><span style=${Object.assign({fontWeight:900,fontSize:16},serif)}>${v.w} <span style=${{fontSize:12,color:GY,fontFamily:"inherit"}}>WINS</span></span></div>`})}
    </div></${Cd}>
@@ -912,7 +946,7 @@ function App(){
   ${tab==="history"?html`<div style=${{animation:"fadeIn .25s"}}>
    <div className="prizes">
     <div className="pot" style=${{background:LO,borderColor:"#BFDBFE"}}><div className="pot-kicker" style=${{color:O}}>2025-26 CHAMP</div><div className="pot-val">🏆 Rippe</div><div className="pot-sub">369 wins · by 38</div></div>
-    <div className="pot" style=${{background:"#FFFBEB",borderColor:"#FDE68A"}}><div className="pot-kicker" style=${{color:"#B45309"}}>2026 CUP</div><div className="pot-val">🥤 Swag</div><div className="pot-sub" style=${{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap"}}><${Tm} name="Hurricanes" sz=${14} /> def. Golden Knights 4-2</div></div>
+    <div className="pot" style=${{background:"#FFFBEB",borderColor:"#FDE68A"}}><div className="pot-kicker" style=${{color:"#B45309"}}>2026 CUP</div><div className="pot-val">🥤 Swaggy</div><div className="pot-sub" style=${{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap"}}><${Tm} name="Hurricanes" sz=${14} /> def. Golden Knights 4-2</div></div>
    </div>
    <${Cd} s=${{marginBottom:16}}><${Hd} r="FINAL">2025-26 FINAL STANDINGS</${Hd}>
     ${HIST.mgrs.map(function(m,i){return html`<div key=${m.name} style=${{padding:"12px 16px",borderTop:i?"1px solid #F3F4F6":"none",background:i===0?LO:"#fff"}}>
@@ -929,8 +963,9 @@ function App(){
    <div style=${Object.assign({fontSize:16,fontWeight:900,marginBottom:12},serif)}>WINS DECIDE IT</div>
    ${[["THE GAME","4 managers, 8 NHL teams each. Most regular-season wins takes the league."],["DRAFT","Snake, 8 rounds, all 32 teams. Order: Gainzy, Gallup, Swaggy, Rippe."],["SCORING","Regulation, overtime, and shootout wins count as 1. Losses count as 0."],["TIEBREAKER","Tied on wins, the best single team wins it."],["CUP","Each manager drafts one team to win the Stanley Cup."]].map(function(x){return html`<div key=${x[0]} style=${{marginBottom:12}}><div style=${{fontSize:12,fontWeight:800,color:O,letterSpacing:".06em"}}>${x[0]}</div><div style=${{fontSize:14,lineHeight:1.5}}>${x[1]}</div></div>`})}
   </div></${Cd}></div>`:null}
+  </${TabBoundary}>
  </div>
- ${viewReady?html`<div className="footer">Team League · playteamleague.com · Live via ESPN</div>`:null}
+ ${viewReady||staticTab?html`<div className="footer">Team League · playteamleague.com · Live via ESPN</div>`:null}
  ${toast?html`<div className="toast" role="status">${toast}</div>`:null}
  </div>`}
 </div>`;
